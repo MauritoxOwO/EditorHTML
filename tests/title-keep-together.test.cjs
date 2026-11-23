@@ -79,6 +79,29 @@ test("agrupa el título aplicado y el párrafo inmediato sin incluir los demás"
   assert.equal(nodes[1].textContent, "Después");
 });
 
+test("agrupa por los dos puntos sin un estilo configurado y conserva el párrafo posterior", t => {
+  const app = setup(t, '<h2><strong>Detalles:</strong>&nbsp;</h2>\n<!-- formato --><div class="hwe-text-flow-column"><p>Cuerpo</p></div><p>Después</p>', []);
+  const nodes = app.group();
+  assert.equal(nodes.length, 2);
+  assert.ok(nodes[0].classList.contains("hwe-keep-together"));
+  assert.equal(nodes[0].children.length, 2);
+  assert.equal(nodes[1].textContent, "Después");
+});
+
+test("solapa uniones consecutivas, incluidas las que combinan estilo y dos puntos", t => {
+  const app = setup(t, '<h2 class="art-tit">Título</h2><p>Sección:</p><p>Detalles:</p><p>Cuerpo:</p>');
+  const nodes = app.group();
+  assert.equal(nodes.length, 1);
+  assert.equal(nodes[0].children.length, 4);
+});
+
+test("los dos puntos solo unen con el párrafo contiguo", t => {
+  const app = setup(t, '<p>Detalles: texto</p><p>Cuerpo</p><p>Sección:</p><h2 class="art-tit">Título</h2><p>Cuerpo del título</p><p>Final:</p>');
+  const nodes = app.group();
+  assert.deepEqual(nodes.filter(node => app.controller.isTitleGroup(node)).map(node => node.textContent),
+    ["TítuloCuerpo del título"]);
+});
+
 test("lee el estilo en el párrafo dentro de su columna de texto", t => {
   const app = setup(t, '<div class="hwe-text-flow-column"><p class="art-tit">Título</p></div><div class="hwe-text-flow-column"><p>Cuerpo</p></div>');
   assert.equal(app.group().length, 1);
@@ -106,6 +129,10 @@ for (const barrier of [
 ]) {
   test(`no atraviesa la barrera ${barrier}`, t => {
     const app = setup(t, `<p class="art-tit">Título</p>${barrier}<p>Cuerpo</p>`);
+    app.group();
+    assert.equal(app.root.querySelector("[data-hwe-title-group]"), null);
+
+    app.root.innerHTML = '<p>Detalles:</p>' + barrier + '<p>Cuerpo</p>';
     app.group();
     assert.equal(app.root.querySelector("[data-hwe-title-group]"), null);
   });

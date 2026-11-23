@@ -72,6 +72,21 @@ export class Paginator {
     this.keepTogetherController.setKeepWithNextStyles(classNames);
   }
 
+  needsTextRegroup(page: HTMLElement): boolean {
+    const index = this.pages.indexOf(page);
+    const inner = getInner(page);
+    if (index < 0 || !inner) return false;
+
+    const nodes = getMeaningfulChildren(inner).flatMap((node) => this.getTextRegroupCandidates(node));
+    if (nodes.length === 0) return false;
+
+    const previous = this.getEdgeFlowNode(this.pages[index - 1], true);
+    const next = this.getEdgeFlowNode(this.pages[index + 1], false);
+    if (previous) nodes.unshift(previous);
+    if (next) nodes.push(next);
+    return this.keepTogetherController.needsTextRegroup(inner, nodes);
+  }
+
   getPages(): HTMLElement[] {
     return [...this.pages];
   }
@@ -166,8 +181,9 @@ export class Paginator {
       pages: this.pages.length,
       startIndex: safeStart,
     });
+    const merged = this.mergeFlowFragments(this.collectNodesFromIndex(safeStart));
     const nodes = this.keepTogetherController.groupFlowNodes(
-      this.mergeFlowFragments(this.collectNodesFromIndex(safeStart))
+      merged.flatMap((node) => this.splitTextFlowColumn(node))
     );
 
     this.trimPagesFromIndex(safeStart);
@@ -369,6 +385,53 @@ export class Paginator {
     return (Array.from(table.querySelectorAll("tr")) as HTMLElement[]).filter(
       (row) => !thead?.contains(row)
     );
+  }
+
+  private getEdgeFlowNode(page: HTMLElement | undefined, last: boolean): ChildNode | undefined {
+    const inner = getInner(page);
+    if (!inner) return undefined;
+
+    const children = getMeaningfulChildren(inner);
+    const edge = children[last ? children.length - 1 : 0];
+    if (!edge) return undefined;
+
+    const nodes = this.getTextRegroupCandidates(edge);
+    return nodes[last ? nodes.length - 1 : 0];
+  }
+
+  private getTextRegroupCandidates(node: ChildNode): ChildNode[] {
+    return this.flattenFlowNode(node).flatMap((part) => {
+      const blocks = this.getTextColumnBlocks(part);
+      return blocks.length > 1 ? getMeaningfulChildren(part as HTMLElement) : [part];
+    });
+  }
+
+  private getTextColumnBlocks(node: ChildNode): Element[] {
+    if (node.nodeType !== Node.ELEMENT_NODE) return [];
+    const element = node as HTMLElement;
+    return element.matches(".hwe-text-flow-column[data-hwe-generated-wrapper='true']")
+      ? Array.from(element.children).filter((child) => child.classList.contains("hwe-text-flow-block"))
+      : [];
+  }
+
+  private splitTextFlowColumn(node: ChildNode): ChildNode[] {
+    const blocks = this.getTextColumnBlocks(node);
+    if (blocks.length < 2) return [node];
+
+    // Enter may leave distinct paragraphs in one generated column after fragments are merged.
+    const column = node as HTMLElement;
+    const trailingColumns: HTMLElement[] = [];
+    for (const block of blocks.slice(1).reverse()) {
+      const part = column.cloneNode(false) as HTMLElement;
+      part.removeAttribute(CONTAINER_FLOW_ID);
+      for (let child: ChildNode | null = block; child;) {
+        const next: ChildNode | null = child.nextSibling;
+        part.appendChild(child);
+        child = next;
+      }
+      trailingColumns.push(part);
+    }
+    return [column, ...trailingColumns.reverse()];
   }
 
   private flattenFlowNode(node: ChildNode): ChildNode[] {

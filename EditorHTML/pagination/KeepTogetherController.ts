@@ -1,4 +1,6 @@
-import { isEditableBlankBlock, isManualPageBreak, isSplittableTextBlock } from "./PaginatorDom";
+import { getMeaningfulChildren, isEditableBlankBlock, isManualPageBreak, isSplittableTextBlock } from "./PaginatorDom";
+
+const TITLE_GROUP_SELECTOR = "[data-hwe-title-group='true']";
 
 export class KeepTogetherController {
   private readonly keepWithNextStyles = new Set<string>();
@@ -72,6 +74,27 @@ export class KeepTogetherController {
       element.getAttribute("data-hwe-title-group") === "true";
   }
 
+  needsTextRegroup(container: HTMLElement, nodes: ChildNode[]): boolean {
+    const groups = Array.from(container.querySelectorAll<HTMLElement>(TITLE_GROUP_SELECTOR));
+    if (groups.some((group) => {
+      const children = getMeaningfulChildren(group);
+      return children.length < 2 || this.findTitleGroupEnd(children, 0) !== children.length - 1;
+    })) return true;
+
+    return nodes.some((node, index) => {
+      const block = this.getFlowTextBlock(node);
+      const next = nodes[index + 1];
+      if (!block || !this.endsWithColon(block) || !next) return false;
+
+      const paragraph = this.getFlowTextBlock(next);
+      if (!paragraph?.matches("p, div")) return false;
+      const flowId = block.getAttribute("data-hwe-text-flow-id");
+      if (flowId && flowId === paragraph.getAttribute("data-hwe-text-flow-id")) return false;
+
+      return !block.closest(TITLE_GROUP_SELECTOR)?.contains(next);
+    });
+  }
+
   preserveTitleBlankBarriers(container: HTMLElement): void {
     let afterTitle = false;
     Array.from(container.childNodes).forEach((node) => {
@@ -84,10 +107,13 @@ export class KeepTogetherController {
         }
       }
       const block = this.getFlowTextBlock(node, true);
-      if (afterTitle && block && isEditableBlankBlock(block)) {
-        block.setAttribute("data-hwe-user-blank", "true");
+      if (block && isEditableBlankBlock(block)) {
+        if (afterTitle) block.setAttribute("data-hwe-user-blank", "true");
+        afterTitle = false;
+        return;
       }
-      afterTitle = this.isTitleBlock(node);
+      afterTitle = !!block && !block.hasAttribute("data-hwe-user-blank") &&
+        (this.isStyledTitle(block) || this.endsWithColon(block));
     });
   }
 
@@ -107,27 +133,39 @@ export class KeepTogetherController {
     return children.length === 1 ? this.getFlowTextBlock(children[0], includeBlank) : null;
   }
 
-  private isTitleBlock(node: ChildNode | undefined): boolean {
-    const block = this.getFlowTextBlock(node);
-    if (!block) return false;
+  private isStyledTitle(block: HTMLElement): boolean {
     const appliedStyle = block.getAttribute("data-hwe-paragraph-style");
     return appliedStyle !== null
       ? this.keepWithNextStyles.has(appliedStyle)
       : Array.from(block.classList).some((className) => this.keepWithNextStyles.has(className));
   }
 
+  private endsWithColon(block: HTMLElement): boolean {
+    return (block.textContent ?? "").trimEnd().endsWith(":");
+  }
+
   private findTitleGroupEnd(nodes: ChildNode[], start: number): number {
-    if (!this.isTitleBlock(nodes[start])) return start;
-    let index = start + 1;
-    while (index < nodes.length) {
-      if (this.isFormattingWhitespace(nodes[index]) || this.isTitleBlock(nodes[index])) {
-        index++;
-        continue;
+    let previous = this.getFlowTextBlock(nodes[start]);
+    let end = start;
+    for (let index = start + 1; previous && index < nodes.length; index++) {
+      const styled = this.isStyledTitle(previous);
+      const colon = this.endsWithColon(previous);
+      if (!styled && !colon) break;
+      if (this.isFormattingWhitespace(nodes[index])) continue;
+
+      const next = this.getFlowTextBlock(nodes[index]);
+      if (!next) break;
+
+      const nextIsStyled = this.isStyledTitle(next);
+      // A colon can link directly to a paragraph that also starts the next pair.
+      if (next.matches("p, div") && (colon || !nextIsStyled)) {
+        end = index;
+      } else if (!styled || !nextIsStyled) {
+        break;
       }
-      const paragraph = this.getFlowTextBlock(nodes[index]);
-      return paragraph && paragraph.matches("p, div") ? index : start;
+      previous = next;
     }
-    return start;
+    return end;
   }
 
   private isFormattingWhitespace(node: ChildNode): boolean {

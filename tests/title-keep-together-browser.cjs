@@ -25,6 +25,7 @@ function buildRuntime() {
     return filename;
   }
   const exports = Object.fromEntries([
+    ["EditorComponent", "EditorHTML/app/EditorComponent.ts"],
     ["Paginator", "EditorHTML/pagination/Paginator.ts"],
     ["EditorLayoutService", "EditorHTML/services/EditorLayoutService.ts"],
     ["ParagraphStyleManager", "EditorHTML/services/ParagraphStyleManager.ts"],
@@ -172,4 +173,137 @@ test("títulos y párrafos permanecen unidos al paginar, editar y exportar", asy
       } finally { await page.close(); }
     });
   }
+});
+
+test("escribir o borrar los dos puntos vuelve a agrupar los párrafos junto al salto de página", async t => {
+  const browser = await chromium.launch({ headless: true,
+    executablePath: process.env.BROWSER_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.setContent('<div id="host" style="height:900px"></div>');
+  await page.addStyleTag({ content: fs.readFileSync(path.join(project, "EditorHTML/css/editor.css"), "utf8") });
+  await page.addScriptTag({ content: buildRuntime() });
+  await page.evaluate(async () => {
+    const { EditorComponent, getPageContentBounds } = window.titleRuntime;
+    const editor = new EditorComponent(document.querySelector("#host"), undefined, {
+      initialHtml: "<p>Inicio</p>", paragraphStyleCatalog: { styles: [
+        { className: "unido", label: "Unido", cssText: "margin:0", keepWithNext: true },
+      ], fonts: [] },
+    });
+    await editor.init();
+    const height = getPageContentBounds(document.querySelector(".hwe-page-inner")).contentHeight;
+    window.loadExample = async (title, body = "", available = 30, titleClass = "", beforeTitle = "") => {
+      await editor.loadHtml('<p style="height:' + (height - available) + 'px;margin:0;line-height:20px">Previo</p>' +
+        beforeTitle + '<p id="intro" class="' + titleClass + '" style="margin:0;line-height:20px">' + title + '</p>' + body);
+      document.querySelector(".hwe-workspace").focus();
+      const intro = document.querySelector("#intro");
+      getSelection().setPosition(intro.lastChild, intro.lastChild.length);
+    };
+    await window.loadExample("Detalles", '<p style="margin:0;line-height:20px">Cuerpo</p>');
+  });
+  const firstPage = page.locator(".hwe-page-inner").first();
+  const secondPage = page.locator(".hwe-page-inner").nth(1);
+  const pair = secondPage.locator(".hwe-keep-together");
+  assert.equal(await firstPage.locator("#intro").count(), 1);
+  assert.equal(await secondPage.getByText("Cuerpo", { exact: true }).count(), 1);
+
+  await page.keyboard.insertText(":");
+  await pair.getByText("Cuerpo", { exact: true }).waitFor();
+  assert.equal(await pair.locator("#intro").textContent(), "Detalles:");
+
+  await page.keyboard.press("Backspace");
+  await firstPage.locator("#intro").waitFor();
+  assert.equal(await firstPage.locator("#intro").textContent(), "Detalles");
+  assert.equal(await page.locator(".hwe-keep-together").count(), 0);
+
+  await page.evaluate(() => window.loadExample("Detalles:"));
+  await page.keyboard.press("Enter");
+  await secondPage.locator("[data-hwe-user-blank='true']").waitFor();
+  await page.keyboard.insertText("Cuerpo");
+  await pair.getByText("Cuerpo", { exact: true }).waitFor();
+  assert.equal(await pair.getByText("Detalles:", { exact: true }).count(), 1);
+
+  await page.evaluate(() => window.loadExample("Detalles:", "", 100));
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("Cuerpo");
+  const samePagePair = firstPage.locator(".hwe-keep-together");
+  await samePagePair.getByText("Cuerpo", { exact: true }).waitFor();
+  assert.equal(await samePagePair.getByText("Detalles:", { exact: true }).count(), 1);
+
+  await page.evaluate(async () => {
+    const extraText = " Contenido adicional que ocupa varias líneas.".repeat(5);
+    await window.loadExample("Detalles:", '<p id="body" style="margin:0;line-height:20px">Cuerpo.' + extraText + '</p>', 50);
+    const text = document.querySelector("#body").firstChild;
+    getSelection().setBaseAndExtent(text, "Cuerpo.".length, text, text.length);
+  });
+  assert.equal(await pair.locator("#body").count(), 1);
+  await page.keyboard.press("Backspace");
+  await samePagePair.getByText("Cuerpo.", { exact: true }).waitFor();
+  assert.equal(await samePagePair.getByText("Detalles:", { exact: true }).count(), 1);
+  assert.equal(await page.locator(".hwe-page-inner").count(), 1);
+  assert.equal(await page.locator("#body").evaluate(body => body.contains(getSelection().anchorNode)), true);
+  for (const [title, style] of [["Detalles:", ""], ["Detalles", "unido"]]) {
+    for (const withBlank of [false, true]) {
+      await page.evaluate(async ([title, style, withBlank]) => {
+        const blank = '<p data-hwe-user-blank="true" style="margin:0;line-height:20px"><br></p>';
+        await window.loadExample(title, '<p id="body" style="margin:0;line-height:20px">Cuerpo.</p>',
+          withBlank ? 50 : 30, style, withBlank ? blank : "");
+      }, [title, style, withBlank]);
+      assert.equal(await pair.locator("#intro").count(), 1);
+      const click = await page.locator("#intro").evaluate(intro => {
+        intro.scrollIntoView({ block: "center" });
+        const glyph = document.createRange();
+        glyph.setStart(intro.firstChild, 0);
+        glyph.setEnd(intro.firstChild, 1);
+        const rect = glyph.getBoundingClientRect();
+        return { x: rect.left + 1, y: rect.top + rect.height / 2 };
+      });
+      await page.mouse.click(click.x, click.y);
+      const pressAndCheck = async (expectedPair) => {
+        await page.keyboard.press("Backspace");
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await expectedPair.locator("#intro").textContent({timeout:2000}), title);
+        assert.equal(await expectedPair.locator("#body").textContent(), "Cuerpo.");
+        assert.equal(await firstPage.locator("p").first().textContent(), "Previo");
+        assert.ok(await page.locator("#intro").evaluate(intro => {
+          const range = getSelection().getRangeAt(0).cloneRange();
+          if (!range.collapsed || !intro.contains(range.startContainer)) return false;
+          range.setStart(intro, 0);
+          return range.toString() === "";
+        }));
+      };
+      if (!withBlank) {
+        await pressAndCheck(pair);
+        await pressAndCheck(pair);
+        // Space becomes available without a separate pagination request.
+        await firstPage.locator("p").first().evaluate(p => { p.style.height = "50px"; });
+      }
+      await pressAndCheck(samePagePair);
+      assert.equal(await page.locator(".hwe-page-inner").count(), 1);
+      if (withBlank) {
+        let previousTop;
+        for (let press = 0; press < 3; press++) {
+          await page.keyboard.press("Enter");
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          const result = await pair.getByText(title, { exact: true }).evaluate(heading => {
+            const inner = heading.closest(".hwe-page-inner");
+            const scale = inner.getBoundingClientRect().width / parseFloat(getComputedStyle(inner).width);
+            return {
+              top: (heading.getBoundingClientRect().top - inner.getBoundingClientRect().top) / scale,
+              lineHeight: parseFloat(getComputedStyle(heading).lineHeight),
+              blanks: inner.querySelectorAll("p[data-hwe-user-blank]").length,
+              hasCaret: heading.contains(getSelection().anchorNode),
+            };
+          });
+          assert.equal(result.blanks, press);
+          assert.ok(result.hasCaret);
+          if (previousTop !== undefined) assert.ok(Math.abs(result.top - previousTop - result.lineHeight) < 1);
+          previousTop = result.top;
+        }
+      }
+    }
+  }
+  assert.deepEqual(errors, []);
 });

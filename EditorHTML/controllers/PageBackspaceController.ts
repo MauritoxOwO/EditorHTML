@@ -24,6 +24,14 @@ export class PageBackspaceController {
       : this.isCaretAtEndOfEditable(inner);
     const point = range.startContainer.nodeType === Node.ELEMENT_NODE
       ? range.startContainer as HTMLElement : range.startContainer.parentElement;
+    if (direction === "backward" && currentAtBoundary && index > 0 &&
+        point?.closest("[data-hwe-title-group='true']")) {
+      const previousPage = context.pages[index - 1];
+      const previousInner = previousPage.querySelector<HTMLElement>(".hwe-page-inner");
+      if (previousInner) this.removeBlankBeforeGroup(previousInner);
+      // Reflow from the preceding page with the caret anchored in the title.
+      return previousPage;
+    }
     const block = point?.closest<HTMLElement>("p");
     const column = block?.parentElement;
     const edge = range.cloneRange();
@@ -275,6 +283,18 @@ export class PageBackspaceController {
       left.matches("p, li, h1, h2, h3, h4, h5, h6, blockquote, pre") &&
       right.matches("p, li, h1, h2, h3, h4, h5, h6, blockquote, pre") &&
       (left.tagName !== "LI" || left.parentElement === right.parentElement);
+  }
+
+  private removeBlankBeforeGroup(inner: HTMLElement): void {
+    const children = getMeaningfulChildren(inner, true);
+    let last = children[children.length - 1];
+    if (last instanceof HTMLElement && last.matches(".hwe-text-flow-column[data-hwe-generated-wrapper='true']")) {
+      const blocks = getMeaningfulChildren(last, true);
+      last = blocks[blocks.length - 1];
+    }
+    if (last instanceof HTMLElement && last.matches("p, div") &&
+        !last.closest("[hidden], [contenteditable='false'], [data-hwe-manual-page-break], [data-hwe-api-header], [data-hwe-dynamic-header]") &&
+        isEditableBlankBlock(last)) last.remove();
   }
 
   private getInnerForPoint(node: Node): HTMLElement | null {

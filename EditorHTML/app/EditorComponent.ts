@@ -1217,9 +1217,14 @@ export class EditorComponent {
       }
 
       const pageIndex = this.pages.indexOf(pending.page);
+      const regroupText = this.paginator.needsTextRegroup(pending.page);
+      // Forward-only edits may rebuild a group, but its new blank line belongs on the edited page.
+      const regroupBackwards = regroupText && !pending.overflowOnly;
+      const startPageIndex = pending.includePreviousPage || regroupBackwards
+        ? Math.max(0, pageIndex - 1) : pageIndex;
       if (
-        !pending.force &&
-        !this.shouldRebalancePage(pending.page, pageIndex, pending.pullFromNextPages)
+        !pending.force && !regroupText &&
+        !this.shouldRebalancePage(pending.page, startPageIndex, pending.pullFromNextPages)
       ) {
         return;
       }
@@ -1233,7 +1238,6 @@ export class EditorComponent {
         pullFromNextPages: pending.pullFromNextPages,
       });
 
-      const startPageIndex = pending.includePreviousPage ? Math.max(0, pageIndex - 1) : pageIndex;
       const startPage = this.pages[startPageIndex] ?? pending.page;
       const activeEditable = this.getActiveEditable();
       const activeSelection = window.getSelection();
@@ -1242,7 +1246,7 @@ export class EditorComponent {
         : null;
       const marker = CaretManager.createMarker(this.root);
       const caretViewportTop = marker?.getBoundingClientRect().top ?? null;
-      if (pending.overflowOnly) {
+      if (pending.overflowOnly && !regroupText) {
         const resolved = this.paginator.pushOverflowForwardFromPage(pending.page);
         this.pages = this.paginator.getPages();
         const fallbackPageIndex = Math.max(0, Math.min(pageIndex, this.pages.length - 1));
@@ -1274,8 +1278,8 @@ export class EditorComponent {
       } else {
         this.paginator.rebalanceFromPage(startPage, {
           includePreviousPage: false,
-          compactPages: pending.compactPages,
-          affectedThroughPage: pending.affectedThroughPage,
+          compactPages: pending.compactPages || regroupBackwards,
+          affectedThroughPage: pending.affectedThroughPage ?? (regroupText ? pending.page : undefined),
         });
       }
       this.pages = this.paginator.getPages();
@@ -2238,11 +2242,11 @@ export class EditorComponent {
 
   private shouldRebalancePage(
     page: HTMLElement,
-    pageIndex: number,
+    startPageIndex: number,
     pullFromNextPages: boolean
   ): boolean {
     if (this.layoutService.pageOverflows(page)) return true;
-    return pullFromNextPages && pageIndex >= 0 && pageIndex < this.pages.length - 1;
+    return pullFromNextPages && startPageIndex >= 0 && startPageIndex < this.pages.length - 1;
   }
 
   private shouldPreserveWorkspaceScroll(): boolean {
