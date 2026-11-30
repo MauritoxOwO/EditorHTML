@@ -24,6 +24,7 @@ const DEFAULT_FONT_FAMILIES = [
 ];
 
 export interface ToolbarOptions {
+  symbolControl?: HTMLElement;
   onUndo?: () => void;
   onRedo?: () => void;
   // onToggleUnorderedList?: () => void;
@@ -183,6 +184,7 @@ export class Toolbar {
     breakBtn.addEventListener("mousedown", (e) => e.preventDefault());
     breakBtn.addEventListener("click", () => this.options.onInsertPageBreak?.());
     this.toolbar.appendChild(breakBtn);
+    if (this.options.symbolControl) this.toolbar.appendChild(this.options.symbolControl);
 
     this.addSep();
 

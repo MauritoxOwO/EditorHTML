@@ -103,7 +103,6 @@ export class EditorHistoryController<ViewState = undefined> {
     if (!this.canRedo) return;
 
     this.index += 1;
-    this.notifyAvailabilityChanged();
     const snapshot = this.snapshots[this.index];
     if (snapshot) void this.restore(snapshot);
   }
@@ -137,7 +136,6 @@ export class EditorHistoryController<ViewState = undefined> {
   private popUndoSnapshot(): HistoryEntry<ViewState> | null {
     if (!this.canUndo) return null;
     this.index -= 1;
-    this.notifyAvailabilityChanged();
     return this.snapshots[this.index] ?? null;
   }
 
@@ -146,11 +144,13 @@ export class EditorHistoryController<ViewState = undefined> {
 
     this.clearPendingRecord();
     this.isRestoring = true;
+    this.notifyAvailabilityChanged();
     try {
       await this.options.restoreSnapshot(snapshot.html, snapshot.viewState);
       this.options.onRestored?.();
     } finally {
       this.isRestoring = false;
+      this.notifyAvailabilityChanged();
     }
   }
 
@@ -161,6 +161,9 @@ export class EditorHistoryController<ViewState = undefined> {
   }
 
   private notifyAvailabilityChanged(): void {
-    this.options.onAvailabilityChanged?.(this.canUndo, this.canRedo);
+    this.options.onAvailabilityChanged?.(
+      !this.isRestoring && this.canUndo,
+      !this.isRestoring && this.canRedo
+    );
   }
 }

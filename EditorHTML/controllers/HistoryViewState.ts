@@ -135,9 +135,14 @@ export function captureHistoryView(workspace: HTMLElement): HistoryViewState {
   return state;
 }
 
-export function restoreHistoryView(workspace: HTMLElement, state: HistoryViewState): void {
+export function restoreHistoryView(
+  workspace: HTMLElement,
+  state: HistoryViewState,
+  allowPageFallback = true
+): boolean {
   const anchor = state.anchor ? resolvePoint(workspace, state.anchor) : null;
   const focus = state.focus ? resolvePoint(workspace, state.focus) : null;
+  if ((!anchor || !focus) && !allowPageFallback) return false;
   if (anchor && focus) {
     workspace.focus({ preventScroll: true });
     window.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
@@ -159,4 +164,5 @@ export function restoreHistoryView(workspace: HTMLElement, state: HistoryViewSta
     const top = caretTop(focus.node, focus.offset);
     if (top !== undefined) workspace.scrollTop += top - workspace.getBoundingClientRect().top - state.caretTop;
   }
+  return Boolean(anchor && focus);
 }

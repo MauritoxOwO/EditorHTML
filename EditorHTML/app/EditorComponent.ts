@@ -53,9 +53,10 @@ import {
   TextSelectionFormatter,
 } from "../controllers/TextSelectionFormatter";
 import { SelectionFormattingResolver } from "../controllers/SelectionFormattingResolver";
-import { DocumentSelection } from "../selection/DocumentSelection";
+import { DocumentSelection, DocumentSelectionSnapshot } from "../selection/DocumentSelection";
 import { EditorViewController } from "../ui/EditorViewController";
 import { DocumentSearch } from "../ui/DocumentSearch";
+import { SymbolPicker } from "../ui/SymbolPicker";
 import { RuntimePageHeaderRenderer } from "../ui/RuntimePageHeaderRenderer";
 import {
   hweDebugLog,
@@ -66,6 +67,11 @@ import {
 type PcfContext = ComponentFramework.Context<IInputs>;
 type RuntimeParameters = Record<string, { raw?: string | null }>;
 type StatusType = "success" | "error" | "saving" | "";
+type SymbolInsertionView = {
+  selection: DocumentSelectionSnapshot;
+  history: HistoryViewState;
+  paginationVersion: number;
+};
 type QueuedRebalance = Required<Omit<RebalanceOptions, "affectedThroughPage">> & {
   affectedThroughPage?: HTMLElement;
   page: HTMLElement;
@@ -101,6 +107,7 @@ const API_HEADER_SELECTOR = `[${API_HEADER_ATTR}='true']`;
 const LEGACY_DYNAMIC_HEADER_SELECTOR = "[data-hwe-dynamic-header='true']";
 const MANAGED_HEADER_SELECTOR = `${API_HEADER_SELECTOR}, ${LEGACY_DYNAMIC_HEADER_SELECTOR}`;
 const DEFAULT_RUNTIME_HEADER_LOGO_NAME_VALUE = "Logo anuncio";
+const SYMBOL_INSERTION_POSITION_MESSAGE = "Coloca el cursor en el documento para insertar un símbolo.";
 export interface EditorComponentOptions {
   initialHtml?: string;
   loadHtml?: () => Promise<string> | string;
@@ -128,6 +135,9 @@ export class EditorComponent {
   private pages: HTMLElement[] = [];
   private paginator!: Paginator;
   private toolbar!: Toolbar;
+  private symbolPicker?: SymbolPicker;
+  private symbolToolbarView: SymbolInsertionView | null = null;
+  private paginationVersion = 0;
   private readonly blankLineController = new BlankLineController();
   private readonly documentSerializer = new DocumentSerializer();
   private readonly printHtmlExportService = new PrintHtmlExportService(this.documentSerializer);
@@ -401,7 +411,9 @@ export class EditorComponent {
     // });
     this.viewController = new EditorViewController(this.editorHeader);
 
+    this.symbolPicker = new SymbolPicker(() => this.prepareSymbolInsertion());
     this.toolbar = new Toolbar({
+      symbolControl: this.symbolPicker.build(),
       onUndo: () => this.historyController.undo(),
       onRedo: () => this.historyController.redo(),
       // onToggleUnorderedList: () => this.listCommandController.toggleUnorderedList(),
@@ -464,6 +476,16 @@ export class EditorComponent {
     this.workspace.spellcheck = false;
     this.workspace.setAttribute("role", "textbox");
     this.workspace.setAttribute("aria-multiline", "true");
+    this.workspace.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && this.editorHeader.contains(next)) {
+        this.symbolToolbarView = this.captureSymbolInsertionView();
+      }
+    });
+    this.editorHeader.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget;
+      if (!(next instanceof Node) || !this.editorHeader.contains(next)) this.symbolToolbarView = null;
+    });
     this.installWorkspaceEditListeners();
     this.root.appendChild(this.workspace);
     this.documentSearch = new DocumentSearch(
@@ -491,6 +513,7 @@ export class EditorComponent {
 
     this.statusMsg = document.createElement("span");
     this.statusMsg.className = "hwe-status-msg";
+    this.statusMsg.setAttribute("role", "status");
     statusBar.appendChild(this.statusMsg);
 
     statusBar.appendChild(this.diagnosticsController.makeButton());
@@ -719,6 +742,8 @@ export class EditorComponent {
   }
 
   private async renderAndPaginate(html: string): Promise<void> {
+    this.symbolPicker?.close();
+    this.symbolToolbarView = null;
     const done = hweDebugStart("editor.renderAndPaginate", {
       htmlLength: html.length,
     });
@@ -967,17 +992,17 @@ export class EditorComponent {
       if (selection && !selection.collapsed && !this.documentSelection.isSafeSinglePageRange(selection.range)) {
         if (this.isDeleteInput(event.inputType)) {
           event.preventDefault();
-          this.replaceCrossPageText(selection.range, "");
+          this.replaceSelectedText(selection.range, "");
           return;
         }
         if (event.inputType === "insertText" && event.data && !/[\r\n]/.test(event.data)) {
           event.preventDefault();
-          this.replaceCrossPageText(selection.range, event.data);
+          this.replaceSelectedText(selection.range, event.data);
           return;
         }
         if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") {
           event.preventDefault();
-          this.replaceCrossPageText(selection.range, "", event.inputType);
+          this.replaceSelectedText(selection.range, "", event.inputType);
           return;
         }
       }
@@ -1064,7 +1089,7 @@ export class EditorComponent {
     this.workspace.addEventListener("compositionstart", () => {
       const selection = this.documentSelection.readSelection();
       if (selection && !selection.collapsed && !this.documentSelection.isSafeSinglePageRange(selection.range)) {
-        this.replaceCrossPageText(selection.range, "");
+        this.replaceSelectedText(selection.range, "");
       }
       this.isComposing = true;
     });
@@ -1102,7 +1127,7 @@ export class EditorComponent {
         const text = event.clipboardData?.getData("text/plain") ?? "";
         if (text) {
           event.preventDefault();
-          this.replaceCrossPageText(selection.range, text);
+          this.replaceSelectedText(selection.range, text);
           return;
         }
       }
@@ -1130,7 +1155,7 @@ export class EditorComponent {
           event.clipboardData.setData("text/plain", clipboard.text);
           if (clipboard.html) event.clipboardData.setData("text/html", clipboard.html);
           event.preventDefault();
-          this.replaceCrossPageText(selection.range, "");
+          this.replaceSelectedText(selection.range, "");
           return;
         }
       }
@@ -1239,12 +1264,13 @@ export class EditorComponent {
       });
 
       const startPage = this.pages[startPageIndex] ?? pending.page;
-      const activeEditable = this.getActiveEditable();
-      const activeSelection = window.getSelection();
+      const preserveSelection = !this.symbolPicker?.isOpen && !this.symbolToolbarView;
+      const activeEditable = preserveSelection ? this.getActiveEditable() : null;
+      const activeSelection = preserveSelection ? window.getSelection() : null;
       const selectedViewState = activeSelection && !activeSelection.isCollapsed
         ? captureHistoryView(this.workspace)
         : null;
-      const marker = CaretManager.createMarker(this.root);
+      const marker = preserveSelection ? CaretManager.createMarker(this.root) : null;
       const caretViewportTop = marker?.getBoundingClientRect().top ?? null;
       if (pending.overflowOnly && !regroupText) {
         const resolved = this.paginator.pushOverflowForwardFromPage(pending.page);
@@ -1287,11 +1313,13 @@ export class EditorComponent {
         const inner = currentPage.querySelector<HTMLElement>(".hwe-page-inner");
         if (inner) this.blankLineController.syncEditableBlankBlocks(inner, false);
       });
-      const fallbackEditable = this.getEditableForPageIndex(pageIndex) ?? activeEditable;
-      this.restoreCaretViewport(marker, caretViewportTop);
-      CaretManager.restoreMarker(marker, fallbackEditable);
-      if (selectedViewState?.anchor && selectedViewState.focus) {
-        restoreHistoryView(this.workspace, selectedViewState);
+      if (preserveSelection) {
+        const fallbackEditable = this.getEditableForPageIndex(pageIndex) ?? activeEditable;
+        this.restoreCaretViewport(marker, caretViewportTop);
+        CaretManager.restoreMarker(marker, fallbackEditable);
+        if (selectedViewState?.anchor && selectedViewState.focus) {
+          restoreHistoryView(this.workspace, selectedViewState);
+        }
       }
       CaretManager.removeMarkers(this.root);
       done({
@@ -1349,6 +1377,7 @@ export class EditorComponent {
   }
 
   private onPagesChanged(pages: HTMLElement[]): void {
+    this.paginationVersion++;
     this.pages = pages;
     this.layoutService.applyOfficialTableWidthsToPages(this.pages);
     this.syncWorkspace();
@@ -2105,7 +2134,57 @@ export class EditorComponent {
     return selection?.pages ?? [];
   }
 
-  private replaceCrossPageText(
+  private captureSymbolInsertionView(): SymbolInsertionView | null {
+    const selection = this.documentSelection.readSelection();
+    if (!selection?.pages.length) return null;
+    const history = captureHistoryView(this.workspace);
+    if (!history.anchor || !history.focus) return null;
+    return { selection, history, paginationVersion: this.paginationVersion };
+  }
+
+  private restoreSymbolInsertionView(view: SymbolInsertionView): boolean {
+    const { backward, range } = view.selection;
+    if (view.paginationVersion !== this.paginationVersion || !this.workspace.contains(range.commonAncestorContainer)) {
+      return restoreHistoryView(this.workspace, view.history, false);
+    }
+
+    // Conservar el extremo exacto de un formato en línea mientras exista el mismo DOM.
+    this.workspace.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    if (!selection) return false;
+    if (backward) selection.setBaseAndExtent(range.endContainer, range.endOffset, range.startContainer, range.startOffset);
+    else {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return true;
+  }
+
+  private prepareSymbolInsertion(): ((character: string) => boolean) | null {
+    const view = this.captureSymbolInsertionView() ?? this.symbolToolbarView;
+    if (!view) {
+      this.setStatus(SYMBOL_INSERTION_POSITION_MESSAGE, "error");
+      return null;
+    }
+
+    if (this.statusMsg.textContent === SYMBOL_INSERTION_POSITION_MESSAGE) this.setStatus("", "");
+    return (character) => {
+      if (this.root.inert) return false;
+      const restored = this.restoreSymbolInsertionView(view);
+      const target = restored ? this.documentSelection.readSelection() : null;
+      if (!target?.pages.length) {
+        this.setStatus(SYMBOL_INSERTION_POSITION_MESSAGE, "error");
+        return false;
+      }
+
+      this.historyController.flushPendingRecord();
+      if (!this.replaceSelectedText(target.range, character)) return false;
+      this.historyController.recordNow();
+      return true;
+    };
+  }
+
+  private replaceSelectedText(
     range: Range,
     replacement: string,
     inputType?: string
@@ -2309,6 +2388,7 @@ export class EditorComponent {
     this.tableCommandController?.destroy();
     this.tableSelectionController?.destroy();
     this.paragraphStyleManager?.destroy();
+    this.symbolPicker?.close();
     this.toolbar?.destroy();
     this.documentSearch?.destroy();
     this.paginator?.destroy();

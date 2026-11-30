@@ -141,6 +141,81 @@
   font-weight: 700;
 }
 
+.pcf-html-editor-root .hwe-symbol-picker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: 19rem;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #c8c6c4;
+  border-radius: 6px;
+  background: #fff;
+  color: #242424;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font: 13px/1.4 "Segoe UI", sans-serif;
+}
+
+.pcf-html-editor-root .hwe-symbol-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+
+.pcf-html-editor-root .hwe-symbol-picker-filters:not([hidden]) {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pcf-html-editor-root .hwe-symbol-picker-filters input,
+.pcf-html-editor-root .hwe-toolbar .hwe-symbol-picker-filters select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  height: auto;
+  font: inherit;
+  color: inherit;
+}
+
+.pcf-html-editor-root .hwe-symbol-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
+  gap: 4px;
+  max-height: 12rem;
+  overflow: auto;
+  padding: 2px;
+}
+
+.pcf-html-editor-root .hwe-toolbar .hwe-symbol-picker-grid button {
+  padding: 3px 0;
+  min-height: 30px;
+  color: inherit;
+  font: 17px/1.3 "Segoe UI Symbol", "Segoe UI", sans-serif;
+}
+
+.pcf-html-editor-root .hwe-symbol-picker button:focus-visible {
+  outline: 2px solid #005a9e;
+  outline-offset: -2px;
+}
+
+.pcf-html-editor-root .hwe-symbol-picker-result:not(:empty) {
+  margin-top: 6px;
+  color: #545454;
+  font-size: 12px;
+}
+
+.pcf-html-editor-root .hwe-symbol-picker-more {
+  margin-top: 8px;
+  width: 100%;
+}
+
 .pcf-html-editor-root .hwe-toolbar select {
   height: 26px;
   padding: 3px 5px;
