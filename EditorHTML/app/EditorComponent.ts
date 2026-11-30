@@ -1828,6 +1828,15 @@ export class EditorComponent {
     if (this.historyController.handleShortcut(event)) return;
     if (event.key === "Backspace" || event.key === "Delete") this.historyController.rememberViewState();
 
+    if (
+      (event.key === "Backspace" || event.key === "Delete") &&
+      !event.defaultPrevented && !event.isComposing &&
+      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      this.imageResizeController.selectImageForDeletion()
+    ) {
+      return;
+    }
+
     // if (this.listCommandController.handleKeyDown(event)) return;
 
     if (event.ctrlKey && event.key.toLowerCase() === "s") {

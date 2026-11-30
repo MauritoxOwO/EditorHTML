@@ -96,6 +96,20 @@ export class ImageResizeController {
     return true;
   }
 
+  selectImageForDeletion(): boolean {
+    const image = this.selectedImage;
+    if (!image || !this.isSelectableImage(image)) return false;
+
+    const selection = image.ownerDocument.getSelection();
+    if (!selection) return false;
+
+    const range = image.ownerDocument.createRange();
+    range.selectNode(image);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return true;
+  }
+
   private onRootClick(event: MouseEvent): void {
     const target = event.target as Element | null;
     const image = target?.closest?.("img") as HTMLImageElement | null;
@@ -123,7 +137,8 @@ export class ImageResizeController {
       return;
     }
 
-    if (!target.closest("img")) {
+    const image = target.closest("img");
+    if (!image || !this.isSelectableImage(image)) {
       this.clearSelection();
     }
   }
@@ -378,6 +393,9 @@ export class ImageResizeController {
       !!root &&
       root.contains(image) &&
       image.closest(".hwe-page-inner") !== null &&
+      !image.closest(
+        "[contenteditable='false'], [data-hwe-api-header], [data-hwe-dynamic-header], [data-hwe-runtime-page-header]"
+      ) &&
       image.getAttribute("data-hwe-large-image-placeholder") !== "true"
     );
   }
