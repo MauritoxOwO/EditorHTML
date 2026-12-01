@@ -1,3 +1,5 @@
+import { FIGURE_IMAGE_SELECTOR } from "../dom/DocumentImages";
+
 type OcrStatusType = "success" | "error" | "saving" | "";
 
 type OcrWorkerRequest = {
@@ -125,7 +127,7 @@ export class ImageOcrService {
     const images: HTMLImageElement[] = [];
     let skippedLarge = 0;
 
-    Array.from(root.querySelectorAll<HTMLImageElement>("img")).forEach((image) => {
+    Array.from(root.querySelectorAll<HTMLImageElement>(FIGURE_IMAGE_SELECTOR)).forEach((image) => {
       const src = image.getAttribute("src") ?? "";
       const state = image.getAttribute("data-hwe-ocr-state");
       if (

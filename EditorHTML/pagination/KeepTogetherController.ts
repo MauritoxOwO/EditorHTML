@@ -1,6 +1,9 @@
 import { getMeaningfulChildren, isEditableBlankBlock, isManualPageBreak, isSplittableTextBlock } from "./PaginatorDom";
+import { FIGURE_IMAGE_SELECTOR } from "../dom/DocumentImages";
 
 const TITLE_GROUP_SELECTOR = "[data-hwe-title-group='true']";
+const FIGURE_SELECTOR = `${FIGURE_IMAGE_SELECTOR}, figure, video, canvas, svg`;
+const BLOCK_MEDIA_SELECTOR = `${FIGURE_SELECTOR}, table`;
 
 export class KeepTogetherController {
   private readonly keepWithNextStyles = new Set<string>();
@@ -197,7 +200,7 @@ export class KeepTogetherController {
   private isKeepWithNextTrigger(element: HTMLElement): boolean {
     if (element.getAttribute("data-hwe-keep-with-next") === "true") return true;
     if (element.hasAttribute("data-hwe-user-blank")) return false;
-    if (element.querySelector("img, table, figure, video, canvas, svg")) return false;
+    if (element.querySelector(BLOCK_MEDIA_SELECTOR)) return false;
 
     const text = (element.textContent ?? "").replace(/\u00a0/g, " ").trim();
     if (!text || text.length > 240) return false;
@@ -209,20 +212,18 @@ export class KeepTogetherController {
   }
 
   private isKeepTogetherTarget(element: HTMLElement): boolean {
-    if (["IMG", "FIGURE", "VIDEO", "CANVAS", "SVG"].includes(element.tagName)) {
+    if (element.matches(FIGURE_SELECTOR)) {
       return true;
     }
 
     const meaningfulChildren = Array.from(element.children).filter((child) => {
       const text = (child.textContent ?? "").replace(/\u00a0/g, " ").trim();
-      return text || child.querySelector("img, table, figure, video, canvas, svg");
+      return text || child.querySelector(BLOCK_MEDIA_SELECTOR);
     });
 
     return (
       meaningfulChildren.length === 1 &&
-      ["IMG", "FIGURE", "VIDEO", "CANVAS", "SVG"].includes(
-        meaningfulChildren[0].tagName
-      )
+      meaningfulChildren[0].matches(FIGURE_SELECTOR)
     );
   }
 
@@ -235,7 +236,7 @@ export class KeepTogetherController {
 
     const meaningfulChildren = Array.from(element.children).filter((child) => {
       const text = (child.textContent ?? "").replace(/\u00a0/g, " ").trim();
-      return text || child.querySelector("img, table, figure, video, canvas, svg");
+      return text || child.querySelector(BLOCK_MEDIA_SELECTOR);
     });
 
     if (meaningfulChildren.length !== 1) return null;

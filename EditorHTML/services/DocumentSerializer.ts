@@ -21,6 +21,7 @@ import { addOcrTextLayers } from "../ocr/PdfOcrLayer";
 import { hweDebugLog, hweDebugStart } from "../debug/DebugLogger";
 import { normalizeDirtyHtml } from "./DirtyHtmlNormalizer";
 import { EditorLayoutService } from "./EditorLayoutService";
+import { FIGURE_IMAGE_SELECTOR, normalizePageBackgroundImages, PAGE_BACKGROUND_SELECTOR } from "../dom/DocumentImages";
 
 export interface NormalizedDocument {
   html: string;
@@ -52,6 +53,7 @@ export class DocumentSerializer {
     const pageSetup = savedDocument ? readPageSetupFromElement(savedDocument) ?? undefined : undefined;
     if (savedDocument) {
       temp.innerHTML = savedDocument.innerHTML;
+      normalizePageBackgroundImages(temp);
       this.removeRuntimeOnlyState(temp);
       this.removeManagedDocumentStyles(temp);
       const result = {
@@ -80,6 +82,7 @@ export class DocumentSerializer {
       return result;
     }
 
+    normalizePageBackgroundImages(temp);
     this.preserveHeadStyles(doc, temp);
     this.applyBodyFormattingWrapper(doc, temp);
     this.cleanImportedHtml(temp);
@@ -257,6 +260,9 @@ ${content}
     this.removeManagedDocumentStyles(clone);
     this.removeDynamicDocumentHeader(clone);
     this.restoreDetachedLargeImages(clone);
+    clone.querySelectorAll<HTMLImageElement>(PAGE_BACKGROUND_SELECTOR).forEach((image) => {
+      image.style.cssText = "position:absolute; z-index:-1; max-width:100%; height:auto; pointer-events:none;";
+    });
     return clone.innerHTML;
   }
 
@@ -596,6 +602,7 @@ body {
   box-sizing: border-box;
   outline: none;
   overflow: visible;
+  isolation: isolate;
   color: #000;
   font-family: Calibri, "Segoe UI", Arial, sans-serif;
   font-size: 11pt;
@@ -678,6 +685,19 @@ body {
   height: auto;
   margin-left: 0;
   margin-right: 0;
+}
+.hwe-page img.hwe-image-inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+.hwe-page ${PAGE_BACKGROUND_SELECTOR} {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
 }
 .hwe-manual-page-break,
 .hwe-page [data-hwe-manual-page-break="true"] {
@@ -806,9 +826,11 @@ table {
 img {
   display: block;
   max-width: 100%;
-  height: auto;
   break-inside: avoid;
   page-break-inside: avoid;
+}
+${FIGURE_IMAGE_SELECTOR} {
+  height: auto;
 }
 .hwe-ocr-wrapper {
   display: block;

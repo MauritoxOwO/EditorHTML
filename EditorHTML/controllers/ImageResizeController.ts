@@ -1,3 +1,5 @@
+import { PROTECTED_IMAGE_SELECTOR } from "../dom/DocumentImages";
+
 export interface ImageResizeControllerOptions {
   rootProvider: () => HTMLElement | null;
   onImageChanged: (image: HTMLImageElement) => void;
@@ -88,7 +90,8 @@ export class ImageResizeController {
   }
 
   handleToolbarCommand(command: string): boolean {
-    if (!this.selectedImage || !IMAGE_ALIGNMENT_COMMANDS.has(command)) return false;
+    if (!this.selectedImage || !IMAGE_ALIGNMENT_COMMANDS.has(command) ||
+        this.selectedImage.matches(PROTECTED_IMAGE_SELECTOR)) return false;
 
     this.applyAlignment(this.selectedImage, command);
     this.positionControls();
@@ -165,9 +168,11 @@ export class ImageResizeController {
       return;
     }
 
-    this.selectedImage?.classList.remove("hwe-image-selected");
+    this.clearSelection();
     this.selectedImage = image;
     image.classList.add("hwe-image-selected");
+    if (image.matches(PROTECTED_IMAGE_SELECTOR)) return;
+
     this.ensureControls();
     this.syncSliderValue();
     this.positionControls();

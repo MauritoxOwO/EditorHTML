@@ -3,6 +3,7 @@ import { TablePaginator } from "./TablePaginator";
 import { TextBlockSplitter } from "./TextBlockSplitter";
 import { getPageContentBounds } from "./PageContentGeometry";
 import { hweDebugLog, hweDebugStart } from "../debug/DebugLogger";
+import { FIGURE_IMAGE_SELECTOR } from "../dom/DocumentImages";
 import {
   AUTO_IMAGE_MAX_HEIGHT,
   CONTAINER_FLOW_ID,
@@ -553,12 +554,12 @@ export class Paginator {
     const element = node as HTMLElement;
     this.constrainAtomicElement(element, page);
     element
-      .querySelectorAll<HTMLElement>("img")
+      .querySelectorAll<HTMLElement>(FIGURE_IMAGE_SELECTOR)
       .forEach((image) => this.constrainAtomicElement(image, page));
   }
 
   private constrainAtomicElement(element: HTMLElement, page: HTMLElement): void {
-    if (element.tagName === "IMG") {
+    if (element.matches(FIGURE_IMAGE_SELECTOR)) {
       const contentHeight = getContentHeight(page);
       element.style.maxWidth = "100%";
       element.style.maxHeight = `${contentHeight}px`;
@@ -762,7 +763,7 @@ export class Paginator {
           !node.classList.contains("hwe-text-flow-column") ||
           node.getAttribute("data-hwe-generated-wrapper") !== "true" ||
           node.children.length !== 1 || node.firstElementChild?.tagName !== "P" ||
-          node.querySelector("img, table, svg, [data-hwe-keep-with-next]")) return false;
+          node.querySelector(`${FIGURE_IMAGE_SELECTOR}, table, svg, [data-hwe-keep-with-next]`)) return false;
       const rect = node.getBoundingClientRect();
       if (rect.height <= 0) return false;
       if (rect.top >= bounds.bottom) {
@@ -941,8 +942,8 @@ export class Paginator {
 
       const element = candidate as HTMLElement;
       return (
-        element.tagName === "IMG" ||
-        !!element.querySelector("img, figure, video, canvas, svg")
+        element.matches(FIGURE_IMAGE_SELECTOR) ||
+        !!element.querySelector(`${FIGURE_IMAGE_SELECTOR}, figure, video, canvas, svg`)
       );
     });
   }
@@ -1180,7 +1181,7 @@ export class Paginator {
     const bounds = getPageContentBounds(inner);
     let changed = false;
 
-    inner.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
+    inner.querySelectorAll<HTMLImageElement>(FIGURE_IMAGE_SELECTOR).forEach((image) => {
       const imageTop = image.getBoundingClientRect().top;
       const availableHeight = Math.floor((bounds.bottom - imageTop) / bounds.scale);
       if (availableHeight < 120) return;

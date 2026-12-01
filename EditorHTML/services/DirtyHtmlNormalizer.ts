@@ -35,6 +35,7 @@ const LAYOUT_CLASSES = new Set([
   "hwe-table-selected",
   "hwe-text-flow-block",
   "hwe-image-flow-block",
+  "hwe-image-inline",
   "hwe-table-flow-wrapper",
   "hwe-long-word-table",
   "hwe-table-compact",

@@ -11,6 +11,8 @@ export interface WordPasteResult {
   pageSetup?: PageSetup;
 }
 
+import { normalizePageBackgroundImages } from "../dom/DocumentImages";
+
 const WORD_MARKERS = [
   /class="?Mso/i,
   /mso-/i,
@@ -109,6 +111,7 @@ export class WordPasteImporter {
     const pageSetup = this.extractPageSetup(doc);
     const fragment = this.getClipboardFragment(doc, html);
 
+    normalizePageBackgroundImages(fragment);
     this.cleanFragment(fragment);
 
     const result = {

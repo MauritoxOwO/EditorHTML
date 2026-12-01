@@ -1,8 +1,12 @@
 import { getMeaningfulChildren, unwrapElement } from "../dom/EditableDom";
 import { getTableFlowFragments } from "../dom/TableFlow";
 import { getPageContentBounds } from "../pagination/PageContentGeometry";
+import { AUTO_IMAGE_MAX_HEIGHT } from "../pagination/FlowIdentity";
+import { FIGURE_IMAGE_SELECTOR, INLINE_IMAGE_CLASS, PAGE_BACKGROUND_SELECTOR } from "../dom/DocumentImages";
 
 const TEXT_FLOW_SELECTOR = "p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol";
+const INLINE_IMAGE_CONTEXT_SELECTOR = "p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, div";
+const MAX_INLINE_IMAGE_SIZE_PX = 24;
 const LONG_TABLE_MIN_ROWS = 60;
 const COMPACT_TABLE_MIN_COLUMNS = 6;
 const DENSE_TABLE_MIN_COLUMNS = 8;
@@ -218,24 +222,27 @@ export class EditorLayoutService {
   }
 
   applyTextFlowLayout(inner: HTMLElement): void {
+    const images = new Set<HTMLImageElement>();
+    inner.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
+      const inline = this.isInlineImage(image);
+      image.classList.toggle(INLINE_IMAGE_CLASS, inline);
+      if (inline && image.hasAttribute(AUTO_IMAGE_MAX_HEIGHT)) this.clearAutomaticImageHeight(image);
+      if (image.matches(FIGURE_IMAGE_SELECTOR) && !image.closest("td, th")) images.add(image);
+    });
+
     const textBlocks = new Set<HTMLElement>();
     inner.querySelectorAll<HTMLElement>(TEXT_FLOW_SELECTOR).forEach((element) => {
       if (element.closest("td, th")) return;
       if (element.closest("li")) return;
-      if (element.querySelector("img, table, tr, td, th, figure, video, canvas, svg")) return;
+      if (element.querySelector(`${FIGURE_IMAGE_SELECTOR}, table, tr, td, th, figure, video, canvas, svg`)) return;
       textBlocks.add(element);
-    });
-    const images = new Set<HTMLElement>();
-    inner.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
-      if (image.closest("td, th")) return;
-      images.add(image);
     });
     // Keep unchanged classes intact: removing and adding them invalidates style
     // and layout throughout a long document on every pagination callback.
     inner.querySelectorAll<HTMLElement>(".hwe-text-flow-block").forEach((element) => {
       if (!textBlocks.has(element)) element.classList.remove("hwe-text-flow-block");
     });
-    inner.querySelectorAll<HTMLElement>(".hwe-image-flow-block").forEach((element) => {
+    inner.querySelectorAll<HTMLImageElement>("img.hwe-image-flow-block").forEach((element) => {
       if (!images.has(element)) element.classList.remove("hwe-image-flow-block");
     });
     textBlocks.forEach((element) => {
@@ -258,6 +265,32 @@ export class EditorLayoutService {
       element.before(column);
       column.appendChild(element);
     });
+  }
+
+  private isInlineImage(image: HTMLImageElement): boolean {
+    if (image.matches(PAGE_BACKGROUND_SELECTOR) ||
+        image.hasAttribute("data-hwe-image-user-sized") ||
+        image.hasAttribute("data-hwe-image-align")) return false;
+
+    const context = image.closest(INLINE_IMAGE_CONTEXT_SELECTOR);
+    if (!context?.textContent?.trim() || context.classList.contains("hwe-page-inner")) return false;
+
+    return (["width", "height"] as const).every((property) => {
+      const style = image.style.getPropertyValue(property);
+      const automaticHeight = property === "height" && style === "auto" &&
+        image.hasAttribute(AUTO_IMAGE_MAX_HEIGHT);
+      const length = ((!automaticHeight && style) || image.getAttribute(property) || "").trim();
+      const size = length.endsWith("%") ? null : this.parseCssLength(length);
+      return size !== null && size <= MAX_INLINE_IMAGE_SIZE_PX;
+    });
+  }
+
+  private clearAutomaticImageHeight(image: HTMLImageElement): void {
+    if (image.style.maxHeight === image.getAttribute(AUTO_IMAGE_MAX_HEIGHT)) {
+      image.style.removeProperty("max-height");
+    }
+    if (image.style.height === "auto") image.style.removeProperty("height");
+    image.removeAttribute(AUTO_IMAGE_MAX_HEIGHT);
   }
 
   private getContentBottom(inner: HTMLElement): number | null {

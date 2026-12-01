@@ -1,6 +1,7 @@
 import { WordPasteImporter } from "../importers/WordPasteImporter";
 import { PageSetup } from "../pagination/PageGeometry";
 import { hweDebugLog, hweDebugStart } from "../debug/DebugLogger";
+import { normalizePageBackgroundImages } from "../dom/DocumentImages";
 
 export interface PasteResult {
   handled: boolean;
@@ -64,6 +65,7 @@ export class PasteController {
         }
       });
     });
+    normalizePageBackgroundImages(template.content);
     return template.innerHTML;
   }
 

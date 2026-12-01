@@ -929,9 +929,28 @@
 .pcf-html-editor-root .hwe-page img {
   display: block;
   max-width: 100% !important;
-  height: auto;
   break-inside: avoid;
   page-break-inside: avoid;
+}
+
+.pcf-html-editor-root .hwe-page img:not(.hwe-image-inline) {
+  height: auto;
+}
+
+.pcf-html-editor-root .hwe-page img.hwe-image-inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.pcf-html-editor-root .hwe-page img[data-hwe-page-background="true"] {
+  position: absolute;
+  top: 2mm;
+  left: 2mm;
+  width: 7mm;
+  max-height: 10mm;
+  object-fit: contain;
+  border: 1px solid #aeb8c3;
+  cursor: pointer;
 }
 
 .pcf-html-editor-root .hwe-page img.hwe-image-selected {
